@@ -1,0 +1,51 @@
+import readmeContent from '../../README.md?raw';
+import gitignoreContent from '../../.gitignore?raw';
+import workflowContent from '../../.github/workflows/fill-tmdb-ids.yml?raw';
+import pythonScriptContent from '../../scripts/fill_tmdb_ids.py?raw';
+import gitkeepContent from '../../data/.gitkeep?raw';
+
+export interface RepoFileItem {
+  path: string;
+  label: string;
+  language: string;
+  summary: string;
+  content: string;
+}
+
+export const REPO_FILES: RepoFileItem[] = [
+  {
+    path: '.github/workflows/fill-tmdb-ids.yml',
+    label: 'fill-tmdb-ids.yml',
+    language: 'YAML',
+    summary: 'Daily 03:30 UTC cron workflow that cleans anime_merged.json & fills missing TMDB IDs',
+    content: workflowContent,
+  },
+  {
+    path: 'scripts/fill_tmdb_ids.py',
+    label: 'fill_tmdb_ids.py',
+    language: 'Python',
+    summary: 'Immutable TMDB lock preservation + AniBridge, Wikidata, Kometa, Relations & strict TMDB search',
+    content: pythonScriptContent,
+  },
+  {
+    path: 'README.md',
+    label: 'README.md',
+    language: 'Markdown',
+    summary: 'TMDB backfill pipeline docs, stripped bloat fields list, and GitHub Actions setup',
+    content: readmeContent,
+  },
+  {
+    path: '.gitignore',
+    label: '.gitignore',
+    language: 'Text',
+    summary: 'Ignores cache directories, node_modules, dist, and temporary JSON files',
+    content: gitignoreContent,
+  },
+  {
+    path: 'data/.gitkeep',
+    label: 'data/.gitkeep',
+    language: 'Text',
+    summary: 'Output directory for anime_merged.json, anime_merged.json.gz, and stats.json',
+    content: gitkeepContent,
+  },
+];

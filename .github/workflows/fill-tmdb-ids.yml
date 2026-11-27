@@ -1,0 +1,50 @@
+name: Sync Clean Anime Merged & Fill TMDB IDs
+
+on:
+  schedule:
+    # Runs daily at 03:30 UTC after Resources-Clix updates
+    - cron: "30 3 * * *"
+  workflow_dispatch:
+    inputs:
+      max_search:
+        description: "Max remaining TV/Movie/OVA/Special entries for strict TMDB search (0 = all)"
+        required: false
+        default: "3000"
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  fill-tmdb:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      PYTHONUNBUFFERED: "1"
+      TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Clean & Fill Missing TMDB IDs
+        run: |
+          MAX_SEARCH="${{ github.event.inputs.max_search || '3000' }}"
+          python3 -u scripts/fill_tmdb_ids.py --max-search "$MAX_SEARCH"
+
+      - name: Commit and push updated anime_merged.json
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add data/anime_merged.json data/anime_merged.json.gz data/stats.json
+          if git diff --staged --quiet; then
+            echo "No changes detected."
+          else
+            git commit -m "chore(data): sync clean anime_merged with filled TMDB IDs [$(date -u +'%Y-%m-%d')]"
+            git push
+          fi
