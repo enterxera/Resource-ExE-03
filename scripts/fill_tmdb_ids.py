@@ -5,13 +5,16 @@ Clix Anime Merged — Accurate TMDB ID Filler & Field Cleaner (Zero pip dependen
 Downloads clix-owner/Resources-Clix/anime_merged.json daily, removes bloated/duplicate
 fields, preserves EVERY existing & previously written TMDB ID (never rewrites locked IDs),
 and accurately fills missing TMDB IDs (TV, Movies, OVA, Specials, ONA) using:
-  1. AniBridge / PlexAniBridge curated mappings (TV, Movie, OVA, Specials, Season offsets)
-  2. Wikidata SPARQL (P4086 MAL -> P4947 TMDB Movie / P4983 TMDB TV)
-  3. Relations inheritance (Sequel/Prequel & Parent Story -> Season 0 for OVAs/Specials)
+  0. Curated manual overrides (data/overrides.json) — highest precedence, immutable
+  1. Fribb anime-lists direct TMDB + IMDb/TVDB enrichment (matched by MAL ID or AniList ID)
+  2. AniBridge / PlexAniBridge curated mappings (TV, Movie, OVA, Specials, Season offsets)
+  3. Wikidata SPARQL (P4086 MAL & P8729 AniList -> P4947 TMDB Movie / P4983 TMDB TV)
   4. Optional TMDB_API_KEY:
-       - Deterministic /find/{imdb_id|tvdb_id} (enriched with Kometa Anime-IDs)
-       - Strict verified TMDB search (Title + Year + Animation Genre 16) for remaining
-         TV, Movie, OVA, Special, and ONA entries
+       - Deterministic /find/{imdb_id|tvdb_id} (enriched with Kometa + Fribb)
+  5. Relations inheritance (Sequel/Prequel & Parent Story -> Season 0 for OVAs/Specials)
+  6. Optional TMDB_API_KEY:
+       - Strict verified TMDB search (Title + Roman/Part/Chapter normalization +
+         title_synonyms + Year fallback + alternative_titles + Animation Genre 16)
 
 Outputs:
   - data/anime_merged.json
@@ -49,10 +52,11 @@ FRIBB_URL = "https://raw.githubusercontent.com/Fribb/anime-lists/master/anime-li
 WIKIDATA_SPARQL_URL = "https://query.wikidata.org/sparql"
 
 TMDB_API_KEY = os.environ.get("TMDB_API_KEY", "").strip()
-USER_AGENT = "ClixTmdbMergedSync/1.0 (https://github.com/clix-owner)"
+USER_AGENT = "ClixTmdbMergedSync/1.1 (https://github.com/clix-owner)"
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 DATA_DIR = ROOT_DIR / "data"
+OVERRIDES_JSON = DATA_DIR / "overrides.json"
 OUTPUT_JSON = DATA_DIR / "anime_merged.json"
 OUTPUT_GZ = DATA_DIR / "anime_merged.json.gz"
 STATS_JSON = DATA_DIR / "stats.json"
@@ -81,6 +85,29 @@ DROPPED_FIELDS = {
 SEQUEL_RELATIONS = {"sequel", "prequel"}
 SPECIAL_RELATIONS = {"parent_story", "side_story", "summary", "full_story"}
 
+ROMAN_WORD_MAP = {
+    "ii": "2",
+    "iii": "3",
+    "iv": "4",
+    "vi": "6",
+    "vii": "7",
+    "viii": "8",
+    "ix": "9",
+}
+KANJI_NUM_MAP = {
+    "一": "1",
+    "二": "2",
+    "三": "3",
+    "四": "4",
+    "五": "5",
+    "六": "6",
+    "七": "7",
+    "八": "8",
+    "九": "9",
+    "十": "10",
+}
+CJK_RE = re.compile(r"[\u3040-\u30ff\u4e00-\u9fff]")
+
 
 def utc_now_iso() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -105,8 +132,83 @@ def normalize_title(text: str) -> str:
         return ""
     s = unicodedata.normalize("NFKC", text).lower()
     s = re.sub(r"\((?:tv|ova|ona|special|movie|20\d{2}|19\d{2})\)", " ", s)
+    # Normalize Japanese chapter labels like 第3章 / 第三章 -> 3
+    s = re.sub(
+        r"第([一二三四五六七八九十\d]+)[章部話弾幕]",
+        lambda m: " " + KANJI_NUM_MAP.get(m.group(1), m.group(1)) + " ",
+        s,
+    )
     s = re.sub(r"[^a-z0-9\u3040-\u30ff\u4e00-\u9fff]+", " ", s)
     return re.sub(r"\s+", " ", s).strip()
+
+
+def title_variants(text: str) -> set[str]:
+    """
+    Generate normalized comparison variants for accurate matching across
+    Roman numerals (III <-> 3), Part/Movie/Season prefixes (Part 3 <-> 3),
+    and CJK spacing differences.
+    """
+    base = normalize_title(text)
+    if not base:
+        return set()
+
+    variants = {base}
+
+    # Roman numerals (e.g. "infinity castle iii" -> "infinity castle 3")
+    tokens = base.split()
+    roman_replaced = [ROMAN_WORD_MAP.get(tok, tok) for tok in tokens]
+    if roman_replaced != tokens:
+        variants.add(" ".join(roman_replaced))
+
+    # Strip connector words right before a part/sequel number (e.g. "part 3" -> "3", "movie 3" -> "3")
+    for v in list(variants):
+        stripped = re.sub(
+            r"\b(?:part|pt|movie|film|chapter|ch|vol|volume|season|cour|arc)\s+(\d{1,2})\b",
+            r"\1",
+            v,
+        )
+        stripped = re.sub(r"\b(\d{1,2})(?:st|nd|rd|th)\b", r"\1", stripped)
+        stripped = re.sub(r"\s+", " ", stripped).strip()
+        if stripped:
+            variants.add(stripped)
+
+    # Compact CJK spaces (e.g. "劇場版 鬼滅の刃" <-> "劇場版鬼滅の刃")
+    for v in list(variants):
+        if CJK_RE.search(v):
+            compact = v.replace(" ", "")
+            if compact:
+                variants.add(compact)
+
+    return variants
+
+
+def extract_part_number(text: str) -> int | None:
+    """
+    Extract explicit sequel/part number if present in a title,
+    ignoring 4-digit years or unrelated numbers.
+    """
+    if not text:
+        return None
+    base = normalize_title(text)
+    if not base:
+        return None
+    base = re.sub(r"\b(\d{1,2})(?:st|nd|rd|th)\b", r"\1", base)
+    tokens = [ROMAN_WORD_MAP.get(t, t) for t in base.split()]
+    s = " ".join(tokens)
+    explicit = re.search(
+        r"\b(?:part|pt|movie|film|chapter|ch|vol|volume|season|cour)\s+(\d{1,2})\b",
+        s,
+    )
+    if explicit:
+        num = int(explicit.group(1))
+        if 1 <= num <= 15:
+            return num
+    trailing = re.search(r"^.+\s(\d{1,2})\b", s)
+    if trailing:
+        num = int(trailing.group(1))
+        if 2 <= num <= 15:
+            return num
+    return None
 
 
 def fetch_json(url: str, timeout: int = 60, headers: dict[str, str] | None = None) -> Any:
@@ -142,6 +244,30 @@ def tmdb_get(path: str, params: dict[str, Any] | None = None) -> Any | None:
         except Exception:
             time.sleep(1.0 * attempt)
     return None
+
+
+def load_overrides() -> dict[int, dict[str, Any]]:
+    if not OVERRIDES_JSON.exists():
+        return {}
+    try:
+        raw = json.loads(OVERRIDES_JSON.read_text(encoding="utf-8"))
+    except Exception as exc:
+        print(f"      Warning: failed to parse {OVERRIDES_JSON} ({exc}).")
+        return {}
+    if not isinstance(raw, dict):
+        return {}
+    overrides: dict[int, dict[str, Any]] = {}
+    for k, v in raw.items():
+        mid = safe_int(k)
+        if not mid or not isinstance(v, dict) or not v.get("themoviedb_id"):
+            continue
+        overrides[mid] = {
+            "themoviedb_id": v["themoviedb_id"],
+            "tmdb_season": v.get("tmdb_season"),
+            "episode_offset": v.get("episode_offset"),
+        }
+    print(f"      Loaded {len(overrides):,} curated TMDB overrides from {OVERRIDES_JSON}.")
+    return overrides
 
 
 def load_locked_tmdb() -> dict[int, dict[str, Any]]:
@@ -187,12 +313,13 @@ def clean_entry(raw: dict[str, Any]) -> dict[str, Any]:
 
 
 def load_source_and_clean(locked: dict[int, dict[str, Any]]) -> dict[int, dict[str, Any]]:
-    print(f"[1/6] Downloading source anime_merged.json from {SOURCE_URL} ...")
+    print(f"[1/7] Downloading source anime_merged.json from {SOURCE_URL} ...")
     raw_list = fetch_json(SOURCE_URL, timeout=120)
     if not isinstance(raw_list, list):
         raise ValueError("Expected anime_merged.json to be a JSON array")
 
     by_mal: dict[int, dict[str, Any]] = {}
+
     for raw in raw_list:
         if not isinstance(raw, dict):
             continue
@@ -201,8 +328,7 @@ def load_source_and_clean(locked: dict[int, dict[str, Any]]) -> dict[int, dict[s
             continue
         if mid not in by_mal:
             item = clean_entry(raw)
-            # Enforce immutability: restore locked TMDB fields if source lost/omitted them,
-            # and never overwrite source's existing themoviedb_id.
+            # Enforce immutability: restore locked TMDB fields if source lost/omitted them
             if not item.get("themoviedb_id") and mid in locked:
                 lock = locked[mid]
                 item["themoviedb_id"] = lock["themoviedb_id"]
@@ -212,7 +338,14 @@ def load_source_and_clean(locked: dict[int, dict[str, Any]]) -> dict[int, dict[s
                     item["episode_offset"] = lock["episode_offset"]
             by_mal[mid] = item
 
-    # Enrich missing tvdb_id / imdb_id / kitsu_id from Kometa + Fribb (helps TMDB matching)
+    # Build AniList index for cross-mapping enrichment
+    by_anilist: dict[int, dict[str, Any]] = {}
+    for entry in by_mal.values():
+        aid = safe_int(entry.get("anilist_id"))
+        if aid and aid not in by_anilist:
+            by_anilist[aid] = entry
+
+    # Enrich missing tvdb_id / tvdb_season from Kometa (MAL or AniList match)
     try:
         kometa = fetch_json(KOMETA_URL, timeout=45)
         if isinstance(kometa, dict):
@@ -220,34 +353,90 @@ def load_source_and_clean(locked: dict[int, dict[str, Any]]) -> dict[int, dict[s
                 if not isinstance(val, dict):
                     continue
                 mid = safe_int(val.get("mal_id"))
-                if mid and mid in by_mal:
-                    entry = by_mal[mid]
-                    if not entry.get("tvdb_id") and safe_int(val.get("tvdb_id")):
-                        entry["tvdb_id"] = safe_int(val["tvdb_id"])
-                    if entry.get("tvdb_season") is None and safe_int(val.get("tvdb_season")) is not None:
-                        entry["tvdb_season"] = safe_int(val["tvdb_season"])
+                aid = safe_int(val.get("anilist_id"))
+                entry = by_mal.get(mid) if mid else None
+                if entry is None and aid:
+                    entry = by_anilist.get(aid)
+                if entry is None:
+                    continue
+                if not entry.get("tvdb_id") and safe_int(val.get("tvdb_id")):
+                    entry["tvdb_id"] = safe_int(val["tvdb_id"])
+                if entry.get("tvdb_season") is None and safe_int(val.get("tvdb_season")) is not None:
+                    entry["tvdb_season"] = safe_int(val["tvdb_season"])
     except Exception as exc:
         print(f"      Note: Kometa enrichment skipped ({exc}).")
-
-    try:
-        fribb = fetch_json(FRIBB_URL, timeout=45)
-        if isinstance(fribb, list):
-            for row in fribb:
-                if not isinstance(row, dict):
-                    continue
-                mid = safe_int(row.get("mal_id"))
-                if mid and mid in by_mal:
-                    entry = by_mal[mid]
-                    if not entry.get("tvdb_id") and safe_int(row.get("tvdb_id")):
-                        entry["tvdb_id"] = safe_int(row["tvdb_id"])
-                    if not entry.get("imdb_id") and row.get("imdb_id"):
-                        entry["imdb_id"] = row["imdb_id"]
-    except Exception as exc:
-        print(f"      Note: Fribb enrichment skipped ({exc}).")
 
     already_filled = sum(1 for x in by_mal.values() if x.get("themoviedb_id"))
     print(f"      Cleaned to {len(by_mal):,} unique anime ({already_filled:,} already have locked TMDB IDs).")
     return by_mal
+
+
+def apply_overrides(by_mal: dict[int, dict[str, Any]], overrides: dict[int, dict[str, Any]]) -> int:
+    added = 0
+    for mid, ov in overrides.items():
+        entry = by_mal.get(mid)
+        if not entry:
+            continue
+        had = bool(entry.get("themoviedb_id"))
+        entry["themoviedb_id"] = ov["themoviedb_id"]
+        if ov.get("tmdb_season") is not None:
+            entry["tmdb_season"] = ov["tmdb_season"]
+        if ov.get("episode_offset") is not None:
+            entry["episode_offset"] = ov["episode_offset"]
+        if not had:
+            added += 1
+    if overrides:
+        print(f"      Curated overrides applied (+{added:,} newly filled).")
+    return added
+
+
+def fill_from_fribb(by_mal: dict[int, dict[str, Any]]) -> int:
+    print("[2/7] Applying Fribb anime-lists TMDB + IMDb/TVDB enrichment (MAL & AniList) ...")
+    by_anilist: dict[int, dict[str, Any]] = {}
+    for entry in by_mal.values():
+        aid = safe_int(entry.get("anilist_id"))
+        if aid and aid not in by_anilist:
+            by_anilist[aid] = entry
+
+    try:
+        fribb = fetch_json(FRIBB_URL, timeout=45)
+    except Exception as exc:
+        print(f"      Fribb enrichment skipped ({exc}).")
+        return 0
+
+    if not isinstance(fribb, list):
+        return 0
+
+    added = 0
+    for row in fribb:
+        if not isinstance(row, dict):
+            continue
+        mid = safe_int(row.get("mal_id"))
+        aid = safe_int(row.get("anilist_id"))
+        entry = by_mal.get(mid) if mid else None
+        if entry is None and aid:
+            entry = by_anilist.get(aid)
+        if entry is None:
+            continue
+
+        if not entry.get("tvdb_id") and safe_int(row.get("tvdb_id")):
+            entry["tvdb_id"] = safe_int(row["tvdb_id"])
+        if not entry.get("imdb_id") and row.get("imdb_id"):
+            entry["imdb_id"] = row["imdb_id"]
+
+        if not entry.get("themoviedb_id"):
+            tmdb_val = row.get("themoviedb_id")
+            if isinstance(tmdb_val, dict) and (tmdb_val.get("tv") or tmdb_val.get("movie")):
+                entry["themoviedb_id"] = tmdb_val
+                season_obj = row.get("season")
+                if isinstance(season_obj, dict) and entry.get("tmdb_season") is None:
+                    ts = safe_int(season_obj.get("tmdb"))
+                    if ts is not None:
+                        entry["tmdb_season"] = ts
+                added += 1
+
+    print(f"      Fribb filled +{added:,} missing TMDB IDs.")
+    return added
 
 
 def parse_season_from_mapping(tmdb_mappings: Any) -> int | None:
@@ -262,7 +451,7 @@ def parse_season_from_mapping(tmdb_mappings: Any) -> int | None:
 
 
 def fill_from_anibridge(by_mal: dict[int, dict[str, Any]]) -> int:
-    print("[2/6] Applying AniBridge / PlexAniBridge curated mappings (TV, Movie, OVA, Specials, ONA) ...")
+    print("[3/7] Applying AniBridge / PlexAniBridge curated mappings (TV, Movie, OVA, Specials, ONA) ...")
     data: Any = None
     for url in ANIBRIDGE_URLS:
         try:
@@ -276,12 +465,16 @@ def fill_from_anibridge(by_mal: dict[int, dict[str, Any]]) -> int:
         print("      AniBridge unavailable; skipping.")
         return 0
 
+    by_anilist: dict[int, dict[str, Any]] = {}
+    for entry in by_mal.values():
+        aid = safe_int(entry.get("anilist_id"))
+        if aid and aid not in by_anilist:
+            by_anilist[aid] = entry
+
     added = 0
     for val in data.values():
         if not isinstance(val, dict):
             continue
-        raw_mids = val.get("mal_id")
-        mal_ids = raw_mids if isinstance(raw_mids, list) else [raw_mids]
         show_id = safe_int(val.get("tmdb_show_id"))
         movie_id = safe_int(val.get("tmdb_movie_id"))
         if not show_id and not movie_id:
@@ -294,14 +487,25 @@ def fill_from_anibridge(by_mal: dict[int, dict[str, Any]]) -> int:
             tmdb_obj["movie"] = [movie_id] if show_id else movie_id
         season = parse_season_from_mapping(val.get("tmdb_mappings"))
 
+        raw_mids = val.get("mal_id")
+        mal_ids = raw_mids if isinstance(raw_mids, list) else [raw_mids]
+        matched_entries: list[dict[str, Any]] = []
         for raw_mid in mal_ids:
             mid = safe_int(raw_mid)
-            if not mid or mid not in by_mal:
-                continue
-            entry = by_mal[mid]
+            if mid and mid in by_mal:
+                matched_entries.append(by_mal[mid])
+
+        raw_aids = val.get("anilist_id")
+        anilist_ids = raw_aids if isinstance(raw_aids, list) else [raw_aids]
+        for raw_aid in anilist_ids:
+            aid = safe_int(raw_aid)
+            if aid and aid in by_anilist and by_anilist[aid] not in matched_entries:
+                matched_entries.append(by_anilist[aid])
+
+        for entry in matched_entries:
             if entry.get("themoviedb_id"):
                 continue  # NEVER overwrite existing/locked ID
-            entry["themoviedb_id"] = tmdb_obj
+            entry["themoviedb_id"] = dict(tmdb_obj)
             if season is not None and entry.get("tmdb_season") is None:
                 entry["tmdb_season"] = season
             added += 1
@@ -311,41 +515,66 @@ def fill_from_anibridge(by_mal: dict[int, dict[str, Any]]) -> int:
 
 
 def fill_from_wikidata(by_mal: dict[int, dict[str, Any]]) -> int:
-    print("[3/6] Querying Wikidata SPARQL (MAL -> TMDB TV/Movie) ...")
-    sparql = """
-    SELECT ?malId ?tmdbTv ?tmdbMovie WHERE {
-      ?item wdt:P4086 ?malId .
-      OPTIONAL { ?item wdt:P4983 ?tmdbTv . }
-      OPTIONAL { ?item wdt:P4947 ?tmdbMovie . }
-      FILTER(BOUND(?tmdbTv) || BOUND(?tmdbMovie))
-    }
-    """
-    try:
-        url = WIKIDATA_SPARQL_URL + "?" + urllib.parse.urlencode({"query": sparql, "format": "json"})
-        data = fetch_json(url, timeout=90, headers={"Accept": "application/sparql-results+json"})
-    except Exception as exc:
-        print(f"      Wikidata step skipped ({exc}).")
-        return 0
+    print("[4/7] Querying Wikidata SPARQL (MAL P4086 & AniList P8729 -> TMDB TV/Movie) ...")
+    by_anilist: dict[int, dict[str, Any]] = {}
+    for entry in by_mal.values():
+        aid = safe_int(entry.get("anilist_id"))
+        if aid and aid not in by_anilist:
+            by_anilist[aid] = entry
 
     added = 0
-    for row in (data.get("results") or {}).get("bindings") or []:
-        mid = safe_int((row.get("malId") or {}).get("value"))
-        if not mid or mid not in by_mal:
+
+    queries = [
+        (
+            "mal",
+            """
+            SELECT ?extId ?tmdbTv ?tmdbMovie WHERE {
+              ?item wdt:P4086 ?extId .
+              OPTIONAL { ?item wdt:P4983 ?tmdbTv . }
+              OPTIONAL { ?item wdt:P4947 ?tmdbMovie . }
+              FILTER(BOUND(?tmdbTv) || BOUND(?tmdbMovie))
+            }
+            """,
+        ),
+        (
+            "anilist",
+            """
+            SELECT ?extId ?tmdbTv ?tmdbMovie WHERE {
+              ?item wdt:P8729 ?extId .
+              OPTIONAL { ?item wdt:P4983 ?tmdbTv . }
+              OPTIONAL { ?item wdt:P4947 ?tmdbMovie . }
+              FILTER(BOUND(?tmdbTv) || BOUND(?tmdbMovie))
+            }
+            """,
+        ),
+    ]
+
+    for kind, sparql in queries:
+        try:
+            url = WIKIDATA_SPARQL_URL + "?" + urllib.parse.urlencode({"query": sparql, "format": "json"})
+            data = fetch_json(url, timeout=90, headers={"Accept": "application/sparql-results+json"})
+        except Exception as exc:
+            print(f"      Wikidata ({kind}) skipped ({exc}).")
             continue
-        entry = by_mal[mid]
-        if entry.get("themoviedb_id"):
-            continue
-        tv_id = safe_int((row.get("tmdbTv") or {}).get("value"))
-        mv_id = safe_int((row.get("tmdbMovie") or {}).get("value"))
-        if not tv_id and not mv_id:
-            continue
-        tmdb_obj: dict[str, Any] = {}
-        if tv_id:
-            tmdb_obj["tv"] = tv_id
-        if mv_id:
-            tmdb_obj["movie"] = [mv_id] if tv_id else mv_id
-        entry["themoviedb_id"] = tmdb_obj
-        added += 1
+
+        for row in (data.get("results") or {}).get("bindings") or []:
+            ext_id = safe_int((row.get("extId") or {}).get("value"))
+            if not ext_id:
+                continue
+            entry = by_mal.get(ext_id) if kind == "mal" else by_anilist.get(ext_id)
+            if not entry or entry.get("themoviedb_id"):
+                continue
+            tv_id = safe_int((row.get("tmdbTv") or {}).get("value"))
+            mv_id = safe_int((row.get("tmdbMovie") or {}).get("value"))
+            if not tv_id and not mv_id:
+                continue
+            tmdb_obj: dict[str, Any] = {}
+            if tv_id:
+                tmdb_obj["tv"] = tv_id
+            if mv_id:
+                tmdb_obj["movie"] = [mv_id] if tv_id else mv_id
+            entry["themoviedb_id"] = tmdb_obj
+            added += 1
 
     print(f"      Wikidata filled +{added:,} missing TMDB IDs.")
     return added
@@ -364,14 +593,14 @@ def extract_tv_id(tmdb_val: Any) -> int | None:
 
 def fill_from_tmdb_find(by_mal: dict[int, dict[str, Any]]) -> int:
     if not TMDB_API_KEY:
-        print("[4/6] TMDB_API_KEY not set — skipping TMDB /find (IMDb/TVDB).")
+        print("[5/7] TMDB_API_KEY not set — skipping TMDB /find (IMDb/TVDB).")
         return 0
 
     targets = [
         e for e in by_mal.values()
         if not e.get("themoviedb_id") and (e.get("imdb_id") or e.get("tvdb_id"))
     ]
-    print(f"[4/6] Resolving IMDb/TVDB -> TMDB via /find ({len(targets):,} candidates) ...")
+    print(f"[5/7] Resolving IMDb/TVDB -> TMDB via /find ({len(targets):,} candidates) ...")
     added = 0
 
     for entry in targets:
@@ -431,11 +660,11 @@ def fill_from_relations(by_mal: dict[int, dict[str, Any]]) -> int:
     """
     Propagate parent TMDB TV IDs across direct anime relations:
       - Sequel / Prequel of an anime with tmdb_tv_id -> inherits TV show ID
-      - Parent Story / Side Story / Summary of TV show for OVA / Special / TV Special / ONA ->
+      - Parent Story / Side Story / Summary / Full Story of TV show for OVA / Special / TV Special / ONA ->
         inherits TV show ID (and sets tmdb_season = 0 if it is an OVA/Special/TV Special)
     Runs iteratively so multi-hop sequel chains resolve cleanly.
     """
-    print("[5/6] Propagating parent TMDB TV IDs to Sequels, OVAs, Specials & ONAs via relations ...")
+    print("[6/7] Propagating parent TMDB TV IDs to Sequels, OVAs, Specials & ONAs via relations ...")
     added = 0
 
     for _ in range(4):
@@ -498,35 +727,80 @@ def fill_from_relations(by_mal: dict[int, dict[str, Any]]) -> int:
     return added
 
 
-def priority_key(entry: dict[str, Any]) -> tuple[int, int]:
+def priority_key(entry: dict[str, Any]) -> tuple[int, int, int]:
+    """
+    Search aired / year-known entries first so daily capped runs never stall
+    on future not_yet_aired announcements at the top of the queue.
+    """
     fmt = str(entry.get("format") or "").lower()
+    status = str(entry.get("status") or "").lower()
+    has_year = bool(entry.get("season_year") or entry.get("air_date"))
+    unreleased_rank = 1 if (status == "not_yet_aired" and not has_year) else 0
     fmt_rank = 0 if fmt in ("tv", "movie") else (1 if fmt in ("ova", "ona", "special", "tv_special") else 2)
     pop = safe_int(entry.get("popularity")) or 999999
-    return (fmt_rank, pop if pop > 0 else 999999)
+    return (unreleased_rank, fmt_rank, pop if pop > 0 else 999999)
 
 
-def verify_tmdb_candidate(entry: dict[str, Any], cand: dict[str, Any], media_type: str) -> bool:
+def collect_entry_titles(entry: dict[str, Any]) -> tuple[set[str], list[str], int | None]:
+    raw_titles: list[str] = []
+    for key in ("title_english", "title_romaji", "title_native"):
+        val = entry.get(key)
+        if isinstance(val, str) and val.strip() and val.strip() not in raw_titles:
+            raw_titles.append(val.strip())
+
+    syns = entry.get("title_synonyms")
+    if isinstance(syns, list):
+        for s in syns[:2]:
+            if isinstance(s, str) and s.strip() and s.strip() not in raw_titles:
+                raw_titles.append(s.strip())
+
+    variant_set: set[str] = set()
+    part_num: int | None = None
+    for t in raw_titles:
+        variant_set |= title_variants(t)
+        if part_num is None:
+            part_num = extract_part_number(t)
+
+    return variant_set, raw_titles, part_num
+
+
+def verify_tmdb_candidate(
+    entry: dict[str, Any],
+    cand: dict[str, Any],
+    media_type: str,
+    entry_variants: set[str],
+    entry_part: int | None,
+    extra_cand_titles: list[str] | None = None,
+) -> bool:
     """
     Strict verification to guarantee ~99-100% precision:
-      1. Must be Animation (genre 16) OR exact Japanese/English title match
-      2. Normalized title must match (title_english, title_romaji, or title_native)
+      1. Normalized title (including Roman/Part/Chapter variants) must match
+      2. If entry explicitly specifies Part/Movie 2..15, candidate must not conflict
       3. Release year must match within +-1 year when both sides have a year
+         (and yearless unreleased entries cannot match old past titles)
+      4. Must be Animation (genre 16) OR exact native Japanese title match
     """
     genres = cand.get("genre_ids") or []
-    cand_titles = {
-        normalize_title(str(cand.get("name") or cand.get("title") or "")),
-        normalize_title(str(cand.get("original_name") or cand.get("original_title") or "")),
-    }
-    cand_titles.discard("")
+    cand_raw = [
+        str(cand.get("name") or cand.get("title") or ""),
+        str(cand.get("original_name") or cand.get("original_title") or ""),
+    ]
+    if extra_cand_titles:
+        cand_raw.extend(extra_cand_titles)
 
-    entry_titles = {
-        normalize_title(str(entry.get("title_english") or "")),
-        normalize_title(str(entry.get("title_romaji") or "")),
-        normalize_title(str(entry.get("title_native") or "")),
-    }
-    entry_titles.discard("")
+    cand_variants: set[str] = set()
+    cand_parts: set[int] = set()
+    for t in cand_raw:
+        if t.strip():
+            cand_variants |= title_variants(t)
+            p = extract_part_number(t)
+            if p is not None:
+                cand_parts.add(p)
 
-    if not (cand_titles & entry_titles):
+    if not (cand_variants & entry_variants):
+        return False
+
+    if entry_part is not None and cand_parts and entry_part not in cand_parts:
         return False
 
     date_str = str(cand.get("first_air_date" if media_type == "tv" else "release_date") or "")
@@ -538,17 +812,32 @@ def verify_tmdb_candidate(entry: dict[str, Any], cand: dict[str, Any], media_typ
     if cand_year and entry_year and abs(cand_year - entry_year) > 1:
         return False
 
-    # Require Animation genre (16) unless exact native Japanese title also matched
-    native_norm = normalize_title(str(entry.get("title_native") or ""))
-    if 16 not in genres and not (native_norm and native_norm in cand_titles):
+    # Guard against matching a yearless unreleased anime onto an older existing release
+    if not entry_year and str(entry.get("status") or "").lower() == "not_yet_aired":
+        current_year = datetime.now(timezone.utc).year
+        if cand_year and cand_year < current_year:
+            return False
+
+    native_variants = title_variants(str(entry.get("title_native") or ""))
+    if 16 not in genres and not (native_variants and (native_variants & cand_variants)):
         return False
 
     return True
 
 
+def fetch_tmdb_alt_titles(media_type: str, tmdb_id: int) -> list[str]:
+    res = tmdb_get(f"/{media_type}/{tmdb_id}/alternative_titles")
+    if not isinstance(res, dict):
+        return []
+    rows = res.get("results") if media_type == "tv" else res.get("titles")
+    if not isinstance(rows, list):
+        return []
+    return [str(r.get("title") or "").strip() for r in rows if isinstance(r, dict) and r.get("title")]
+
+
 def fill_from_strict_tmdb_search(by_mal: dict[int, dict[str, Any]], max_search: int) -> int:
     if not TMDB_API_KEY:
-        print("[6/6] TMDB_API_KEY not set — skipping strict TMDB search.")
+        print("[7/7] TMDB_API_KEY not set — skipping strict TMDB search.")
         return 0
 
     candidates = [
@@ -560,7 +849,7 @@ def fill_from_strict_tmdb_search(by_mal: dict[int, dict[str, Any]], max_search: 
     if max_search > 0:
         candidates = candidates[:max_search]
 
-    print(f"[6/6] Running strict TMDB search verification ({len(candidates):,} remaining TV/Movie/OVA/Special/ONA) ...")
+    print(f"[7/7] Running strict TMDB search verification ({len(candidates):,} remaining TV/Movie/OVA/Special/ONA) ...")
     added = 0
 
     for idx, entry in enumerate(candidates, start=1):
@@ -570,24 +859,54 @@ def fill_from_strict_tmdb_search(by_mal: dict[int, dict[str, Any]], max_search: 
             safe_int(str(entry.get("air_date") or "")[:4]) if entry.get("air_date") else None
         )
 
-        queries = []
-        for t in (entry.get("title_english"), entry.get("title_romaji"), entry.get("title_native")):
-            if isinstance(t, str) and t.strip() and t.strip() not in queries:
-                queries.append(t.strip())
+        entry_variants, queries, entry_part = collect_entry_titles(entry)
+        if not queries:
+            continue
 
         matched = False
-        for media_type in search_order:
-            for q in queries:
-                params: dict[str, Any] = {"query": q, "include_adult": "true"}
-                if year:
-                    params["first_air_date_year" if media_type == "tv" else "year"] = year
-                res = tmdb_get(f"/search/{media_type}", params)
-                results = (res or {}).get("results") or []
-                for cand in results[:5]:
-                    if verify_tmdb_candidate(entry, cand, media_type):
-                        entry["themoviedb_id"] = {media_type: int(cand["id"])}
-                        added += 1
-                        matched = True
+        # Pass 1: Search with year filter when known; Pass 2: Fallback without year filter (verify still checks +-1 yr)
+        year_modes = [year, None] if year else [None]
+
+        for search_year in year_modes:
+            search_queries = queries if search_year is not None or not year else queries[:2]
+            for media_type in search_order:
+                for q in search_queries:
+                    params: dict[str, Any] = {"query": q, "include_adult": "true"}
+                    if search_year:
+                        params["first_air_date_year" if media_type == "tv" else "year"] = search_year
+                    res = tmdb_get(f"/search/{media_type}", params)
+                    results = (res or {}).get("results") or []
+
+                    # Direct verification pass
+                    for cand in results[:5]:
+                        if verify_tmdb_candidate(entry, cand, media_type, entry_variants, entry_part):
+                            entry["themoviedb_id"] = {media_type: int(cand["id"])}
+                            added += 1
+                            matched = True
+                            break
+                    if matched:
+                        break
+
+                    # Alternative-titles check for top 2 Animation hits matching +-1 year
+                    for cand in results[:2]:
+                        if 16 not in (cand.get("genre_ids") or []):
+                            continue
+                        date_str = str(cand.get("first_air_date" if media_type == "tv" else "release_date") or "")
+                        cand_year = safe_int(date_str[:4]) if len(date_str) >= 4 else None
+                        if year and cand_year and abs(cand_year - year) > 1:
+                            continue
+                        cid = safe_int(cand.get("id"))
+                        if not cid:
+                            continue
+                        alts = fetch_tmdb_alt_titles(media_type, cid)
+                        if alts and verify_tmdb_candidate(
+                            entry, cand, media_type, entry_variants, entry_part, extra_cand_titles=alts
+                        ):
+                            entry["themoviedb_id"] = {media_type: cid}
+                            added += 1
+                            matched = True
+                            break
+                    if matched:
                         break
                 if matched:
                     break
@@ -657,11 +976,14 @@ def main() -> int:
     )
     args = parser.parse_args()
 
+    overrides = load_overrides()
     locked = load_locked_tmdb()
     by_mal = load_source_and_clean(locked)
     locked_count = sum(1 for x in by_mal.values() if x.get("themoviedb_id"))
 
     layer_stats = {
+        "overrides": apply_overrides(by_mal, overrides),
+        "fribb": fill_from_fribb(by_mal),
         "anibridge": fill_from_anibridge(by_mal),
         "wikidata": fill_from_wikidata(by_mal),
         "tmdb_find": fill_from_tmdb_find(by_mal),

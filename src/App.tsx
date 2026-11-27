@@ -179,7 +179,7 @@ export default function App() {
               </p>
             </div>
             <div className="text-xs font-mono text-zinc-400 tabular-nums">
-              5 repository files · root/
+              {REPO_FILES.length} repository files · root/
             </div>
           </div>
 

@@ -2,6 +2,7 @@ import readmeContent from '../../README.md?raw';
 import gitignoreContent from '../../.gitignore?raw';
 import workflowContent from '../../.github/workflows/fill-tmdb-ids.yml?raw';
 import pythonScriptContent from '../../scripts/fill_tmdb_ids.py?raw';
+import overridesContent from '../../data/overrides.json?raw';
 import gitkeepContent from '../../data/.gitkeep?raw';
 
 export interface RepoFileItem {
@@ -24,8 +25,15 @@ export const REPO_FILES: RepoFileItem[] = [
     path: 'scripts/fill_tmdb_ids.py',
     label: 'fill_tmdb_ids.py',
     language: 'Python',
-    summary: 'Immutable TMDB lock preservation + AniBridge, Wikidata, Kometa, Relations & strict TMDB search',
+    summary: 'Immutable TMDB locks + Overrides, Fribb, AniBridge, Wikidata (MAL+AniList), Relations & strict TMDB search',
     content: pythonScriptContent,
+  },
+  {
+    path: 'data/overrides.json',
+    label: 'overrides.json',
+    language: 'JSON',
+    summary: 'Curated manual TMDB ID overrides keyed by MAL ID (applied with highest precedence)',
+    content: overridesContent,
   },
   {
     path: 'README.md',
