@@ -1,0 +1,76 @@
+{
+  "updated_at": "2026-11-27T17:08:46Z",
+  "total_anime": 31223,
+  "with_tmdb_id": 18464,
+  "without_tmdb_id": 12759,
+  "tmdb_coverage_percent": 59.14,
+  "locked_immutable_before_run": 10470,
+  "newly_filled_this_run": {
+    "anibridge": 2264,
+    "wikidata": 181,
+    "tmdb_find": 11,
+    "relations_ova_special": 1080,
+    "strict_tmdb_search": 4458
+  },
+  "stripped_fields": [
+    "anime-planet_id",
+    "animecountdown_id",
+    "animenewsnetwork_id",
+    "anisearch_id",
+    "category",
+    "end_date",
+    "franchise_mal_ids",
+    "livechart_id",
+    "parent_mal_ids",
+    "related_movies",
+    "related_onas",
+    "related_ovas",
+    "related_specials",
+    "simkl_id",
+    "start_date",
+    "synopsis",
+    "type"
+  ],
+  "by_format": {
+    "tv": {
+      "total": 8824,
+      "with_tmdb": 6359
+    },
+    "movie": {
+      "total": 5139,
+      "with_tmdb": 3923
+    },
+    "ova": {
+      "total": 4278,
+      "with_tmdb": 3333
+    },
+    "tv_special": {
+      "total": 819,
+      "with_tmdb": 673
+    },
+    "special": {
+      "total": 1772,
+      "with_tmdb": 1425
+    },
+    "ona": {
+      "total": 4503,
+      "with_tmdb": 2512
+    },
+    "music": {
+      "total": 4690,
+      "with_tmdb": 146
+    },
+    "unknown": {
+      "total": 290,
+      "with_tmdb": 28
+    },
+    "cm": {
+      "total": 526,
+      "with_tmdb": 38
+    },
+    "pv": {
+      "total": 382,
+      "with_tmdb": 27
+    }
+  }
+}
