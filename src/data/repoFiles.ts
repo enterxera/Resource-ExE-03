@@ -1,6 +1,7 @@
 import readmeContent from '../../README.md?raw';
 import gitignoreContent from '../../.gitignore?raw';
 import workflowContent from '../../.github/workflows/fill-tmdb-ids.yml?raw';
+import pagesWorkflowContent from '../../.github/workflows/deploy-pages.yml?raw';
 import pythonScriptContent from '../../scripts/fill_tmdb_ids.py?raw';
 import overridesContent from '../../data/overrides.json?raw';
 import gitkeepContent from '../../data/.gitkeep?raw';
@@ -20,6 +21,13 @@ export const REPO_FILES: RepoFileItem[] = [
     language: 'YAML',
     summary: 'Daily 03:30 UTC cron workflow that cleans anime_merged.json & fills missing TMDB IDs',
     content: workflowContent,
+  },
+  {
+    path: '.github/workflows/deploy-pages.yml',
+    label: 'deploy-pages.yml',
+    language: 'YAML',
+    summary: 'Builds static Vite console + dataset artifacts and deploys directly to GitHub Pages',
+    content: pagesWorkflowContent,
   },
   {
     path: 'scripts/fill_tmdb_ids.py',

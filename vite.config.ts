@@ -6,12 +6,12 @@ import {defineConfig} from 'vite';
 
 export default defineConfig(() => {
   return {
+    base: './',
     plugins: [
       react(),
       tailwindcss(),
-      // Copies src/assets into dist/ so root-relative URLs like
-      // "/src/assets/images/..." (e.g. generate_image output) still resolve
-      // in production builds. Do not remove.
+      // Copies src/assets and static data/*.json(.gz) into dist/ so
+      // GitHub Pages and production builds serve dataset files directly.
       {
         name: 'copy-unbundled-src-assets',
         apply: 'build',
@@ -24,6 +24,17 @@ export default defineConfig(() => {
           const distAssets = path.resolve(distDir, 'src/assets');
           if (fs.existsSync(distDir) && fs.existsSync(srcAssets)) {
             fs.cpSync(srcAssets, distAssets, {recursive: true, force: true});
+          }
+          const dataDir = path.resolve(__dirname, 'data');
+          const distData = path.resolve(distDir, 'data');
+          if (fs.existsSync(distDir) && fs.existsSync(dataDir)) {
+            fs.mkdirSync(distData, {recursive: true});
+            for (const file of ['anime_merged.json.gz', 'stats.json', 'overrides.json']) {
+              const srcFile = path.join(dataDir, file);
+              if (fs.existsSync(srcFile)) {
+                fs.copyFileSync(srcFile, path.join(distData, file));
+              }
+            }
           }
         },
       },
