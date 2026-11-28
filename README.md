@@ -11,7 +11,7 @@ Automated daily repository that downloads [`clix-owner/Resources-Clix/anime_merg
   2. **AniBridge (`anibridge-mappings`)** — curated TV/Movie/OVA/Specials + season mappings (MAL & AniList).
   3. **Wikidata SPARQL** — human-verified MAL (`P4086`) & AniList (`P8729`) → TMDB links.
   4. **IMDb / TVDB + Kometa → TMDB `/find`** *(with `TMDB_API_KEY`)* — deterministic external ID conversion.
-  5. **Relations Propagation** — maps Sequels/Prequels and Parent Story → `tmdb_season: 0` for OVAs & Specials.
+  5. **Relations Propagation** — maps Sequels/Prequels, `Parent Story` (including aired mini-TV spin-offs), and single-parent `Other` relations → `tmdb_season: 0` for OVAs & Specials.
   6. **Strict TMDB Search** *(with `TMDB_API_KEY`)* — matches normalized titles (including Roman numerals `II`/`III`, `Part X`, `第X章`, and `title_synonyms`), year (`±1`) with no-year fallback, TMDB `/alternative_titles`, part-number guards, and Animation genre (`16`).
 
 ## Stripped Bloat & Duplicate Fields

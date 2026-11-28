@@ -713,6 +713,40 @@ def fill_from_relations(by_mal: dict[int, dict[str, Any]]) -> int:
                             inherited_season = 0
                         break
 
+            # Pass C: Aired mini-TV spin-offs / specials linked via parent_story
+            if not inherited_tv and fmt == "tv" and str(entry.get("status") or "").lower() != "not_yet_aired":
+                for rel in rels:
+                    if not isinstance(rel, dict):
+                        continue
+                    rtype = str(rel.get("relation_type") or "").lower()
+                    rmid = safe_int(rel.get("mal_id"))
+                    if rtype != "parent_story" or not rmid or rmid not in by_mal:
+                        continue
+                    parent = by_mal[rmid]
+                    ptv = extract_tv_id(parent.get("themoviedb_id"))
+                    if ptv:
+                        inherited_tv = ptv
+                        inherited_season = 0
+                        break
+
+            # Pass D: Single-parent 'other' extras/picture-dramas/mini-anime (exclude crossovers)
+            if not inherited_tv and fmt in ("ova", "special", "tv_special", "ona"):
+                other_tvs: set[int] = set()
+                for rel in rels:
+                    if not isinstance(rel, dict):
+                        continue
+                    rtype = str(rel.get("relation_type") or "").lower()
+                    rmid = safe_int(rel.get("mal_id"))
+                    if rtype != "other" or not rmid or rmid not in by_mal:
+                        continue
+                    ptv = extract_tv_id(by_mal[rmid].get("themoviedb_id"))
+                    if ptv:
+                        other_tvs.add(ptv)
+                if len(other_tvs) == 1:
+                    inherited_tv = next(iter(other_tvs))
+                    if fmt in ("ova", "special", "tv_special"):
+                        inherited_season = 0
+
             if inherited_tv:
                 entry["themoviedb_id"] = {"tv": inherited_tv}
                 if inherited_season is not None and entry.get("tmdb_season") is None:

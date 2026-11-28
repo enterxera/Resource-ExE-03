@@ -1,4 +1,24 @@
 {
+  "2952": {
+    "themoviedb_id": {
+      "movie": 647
+    },
+    "note": "Final Fantasy VII: Advent Children Complete (director's cut under TMDB 647)"
+  },
+  "40733": {
+    "themoviedb_id": {
+      "tv": 70923
+    },
+    "tmdb_season": 2,
+    "note": "Rakshasa Street 2 (Zhen Hun Jie 2nd Season)"
+  },
+  "51569": {
+    "themoviedb_id": {
+      "tv": 64375
+    },
+    "tmdb_season": 0,
+    "note": "Mobile Suit Gundam: Iron-Blooded Orphans Special Edition"
+  },
   "62547": {
     "themoviedb_id": {
       "movie": 1311035
