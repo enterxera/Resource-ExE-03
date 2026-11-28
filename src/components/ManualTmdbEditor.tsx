@@ -52,6 +52,26 @@ type SortMode = 'popularity' | 'members' | 'year' | 'mal_id';
 const WATCHABLE_FORMATS = new Set(['tv', 'movie', 'ova', 'ona', 'special', 'tv_special']);
 const PAGE_SIZE = 25;
 
+function escapeCsvCell(value: unknown): string {
+  const str = value === null || value === undefined ? '' : String(value);
+  if (/[",\r\n]/.test(str)) {
+    return `"${str.replace(/"/g, '""')}"`;
+  }
+  return str;
+}
+
+function triggerFileDownload(content: string, filename: string, mimeType: string) {
+  const blob = new Blob([content], { type: mimeType });
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = filename;
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
 export function ManualTmdbEditor({
   entries,
   loading,
@@ -385,15 +405,90 @@ export function ManualTmdbEditor({
   };
 
   const handleDownloadOverrides = () => {
-    const blob = new Blob([sortedOverridesJson], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const anchor = document.createElement('a');
-    anchor.href = url;
-    anchor.download = 'overrides.json';
-    document.body.appendChild(anchor);
-    anchor.click();
-    anchor.remove();
-    URL.revokeObjectURL(url);
+    triggerFileDownload(sortedOverridesJson, 'overrides.json', 'application/json');
+  };
+
+  const handleExportFilteredCsv = () => {
+    if (filteredEntries.length === 0) return;
+    const headers = [
+      'mal_id',
+      'anilist_id',
+      'format',
+      'year',
+      'status',
+      'members',
+      'popularity',
+      'title_english',
+      'title_romaji',
+      'title_native',
+      'themoviedb_id',
+      'mal_url',
+      'tmdb_search_url',
+    ];
+    const rows = filteredEntries.map((entry) => {
+      const year =
+        entry.season_year ??
+        (entry.air_date ? String(entry.air_date).slice(0, 4) : '');
+      const titleForSearch =
+        entry.title_english || entry.title_romaji || entry.title_native || '';
+      const tmdbType =
+        String(entry.format || '').toLowerCase() === 'movie' ? 'movie' : 'tv';
+      const tmdbSummary = entry.themoviedb_id
+        ? formatTmdbSummary(entry.themoviedb_id)
+        : '';
+
+      return [
+        entry.mal_id,
+        entry.anilist_id ?? '',
+        entry.format ?? '',
+        year,
+        entry.status ?? '',
+        entry.members ?? '',
+        entry.popularity ?? '',
+        entry.title_english ?? '',
+        entry.title_romaji ?? '',
+        entry.title_native ?? '',
+        tmdbSummary,
+        `https://myanimelist.net/anime/${entry.mal_id}`,
+        titleForSearch
+          ? `https://www.themoviedb.org/search/${tmdbType}?query=${encodeURIComponent(titleForSearch)}`
+          : '',
+      ]
+        .map(escapeCsvCell)
+        .join(',');
+    });
+
+    const csv = `\uFEFF${[headers.join(','), ...rows].join('\r\n')}\r\n`;
+    triggerFileDownload(
+      csv,
+      `clix-${statusFilter}-${formatFilter}-list.csv`,
+      'text/csv;charset=utf-8'
+    );
+  };
+
+  const handleExportFilteredJson = () => {
+    if (filteredEntries.length === 0) return;
+    const payload = filteredEntries.map((entry) => ({
+      mal_id: entry.mal_id,
+      anilist_id: entry.anilist_id ?? null,
+      format: entry.format ?? null,
+      season_year: entry.season_year ?? null,
+      air_date: entry.air_date ?? null,
+      status: entry.status ?? null,
+      members: entry.members ?? null,
+      popularity: entry.popularity ?? null,
+      title_english: entry.title_english ?? null,
+      title_romaji: entry.title_romaji ?? null,
+      title_native: entry.title_native ?? null,
+      themoviedb_id: entry.themoviedb_id ?? null,
+      tmdb_season: entry.tmdb_season ?? null,
+    }));
+
+    triggerFileDownload(
+      `${JSON.stringify(payload, null, 2)}\n`,
+      `clix-${statusFilter}-${formatFilter}-list.json`,
+      'application/json'
+    );
   };
 
   const cleanSlug = repoSlug.trim().replace(/^https?:\/\/github\.com\//i, '').replace(/\/+$/, '');
@@ -465,8 +560,30 @@ export function ManualTmdbEditor({
               <span className="font-mono text-zinc-200">data/overrides.json</span>.
             </p>
           </div>
-          <div className="text-xs font-mono text-zinc-400 tabular-nums whitespace-nowrap shrink-0">
-            {filteredEntries.length.toLocaleString()} matching entries
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <span className="text-xs font-mono text-zinc-400 tabular-nums whitespace-nowrap shrink-0 mr-1">
+              {filteredEntries.length.toLocaleString()} matching entries
+            </span>
+            <button
+              type="button"
+              disabled={loading || filteredEntries.length === 0}
+              onClick={handleExportFilteredCsv}
+              title="Download filtered anime list as UTF-8 CSV"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-zinc-900 hover:bg-zinc-800 disabled:opacity-40 disabled:cursor-not-allowed border border-zinc-800 text-zinc-200 rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <Download className="w-3.5 h-3.5" />
+              Export CSV
+            </button>
+            <button
+              type="button"
+              disabled={loading || filteredEntries.length === 0}
+              onClick={handleExportFilteredJson}
+              title="Download filtered anime list as JSON"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-zinc-900 hover:bg-zinc-800 disabled:opacity-40 disabled:cursor-not-allowed border border-zinc-800 text-zinc-200 rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <Download className="w-3.5 h-3.5" />
+              Export JSON
+            </button>
           </div>
         </div>
 
