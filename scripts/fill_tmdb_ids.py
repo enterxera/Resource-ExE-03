@@ -173,11 +173,15 @@ def title_variants(text: str) -> set[str]:
             variants.add(stripped)
 
     # Compact CJK spaces (e.g. "劇場版 鬼滅の刃" <-> "劇場版鬼滅の刃")
+    # and strip Japanese theatrical prefixes (映画 / 劇場版 / 劇場総集編) as secondary variants
     for v in list(variants):
         if CJK_RE.search(v):
             compact = v.replace(" ", "")
             if compact:
                 variants.add(compact)
+            for pref in ("劇場総集編", "劇場版", "映画"):
+                if compact.startswith(pref) and len(compact) > len(pref) + 1:
+                    variants.add(compact[len(pref):].strip())
 
     return variants
 
@@ -450,6 +454,16 @@ def parse_season_from_mapping(tmdb_mappings: Any) -> int | None:
     return None
 
 
+def parse_tmdb_id_field(raw: Any) -> int | list[int] | None:
+    if isinstance(raw, list):
+        nums = [n for n in (safe_int(x) for x in raw) if n and n > 0]
+        if not nums:
+            return None
+        return nums[0] if len(nums) == 1 else nums
+    n = safe_int(raw)
+    return n if n and n > 0 else None
+
+
 def fill_from_anibridge(by_mal: dict[int, dict[str, Any]]) -> int:
     print("[3/7] Applying AniBridge / PlexAniBridge curated mappings (TV, Movie, OVA, Specials, ONA) ...")
     data: Any = None
@@ -466,25 +480,32 @@ def fill_from_anibridge(by_mal: dict[int, dict[str, Any]]) -> int:
         return 0
 
     by_anilist: dict[int, dict[str, Any]] = {}
+    by_anidb: dict[int, list[dict[str, Any]]] = {}
     for entry in by_mal.values():
         aid = safe_int(entry.get("anilist_id"))
         if aid and aid not in by_anilist:
             by_anilist[aid] = entry
+        anidb = safe_int(entry.get("anidb_id"))
+        if anidb:
+            by_anidb.setdefault(anidb, []).append(entry)
 
     added = 0
     for val in data.values():
         if not isinstance(val, dict):
             continue
-        show_id = safe_int(val.get("tmdb_show_id"))
-        movie_id = safe_int(val.get("tmdb_movie_id"))
-        if not show_id and not movie_id:
+        show_val = parse_tmdb_id_field(val.get("tmdb_show_id"))
+        movie_val = parse_tmdb_id_field(val.get("tmdb_movie_id"))
+        if not show_val and not movie_val:
             continue
 
         tmdb_obj: dict[str, Any] = {}
-        if show_id:
-            tmdb_obj["tv"] = show_id
-        if movie_id:
-            tmdb_obj["movie"] = [movie_id] if show_id else movie_id
+        if show_val:
+            tmdb_obj["tv"] = show_val
+        if movie_val:
+            if isinstance(movie_val, list):
+                tmdb_obj["movie"] = movie_val
+            else:
+                tmdb_obj["movie"] = [movie_val] if show_val else movie_val
         season = parse_season_from_mapping(val.get("tmdb_mappings"))
 
         raw_mids = val.get("mal_id")
@@ -502,6 +523,10 @@ def fill_from_anibridge(by_mal: dict[int, dict[str, Any]]) -> int:
             if aid and aid in by_anilist and by_anilist[aid] not in matched_entries:
                 matched_entries.append(by_anilist[aid])
 
+        anidb_id = safe_int(val.get("anidb_id"))
+        if anidb_id and anidb_id in by_anidb and not matched_entries:
+            matched_entries.extend(by_anidb[anidb_id])
+
         for entry in matched_entries:
             if entry.get("themoviedb_id"):
                 continue  # NEVER overwrite existing/locked ID
@@ -515,65 +540,69 @@ def fill_from_anibridge(by_mal: dict[int, dict[str, Any]]) -> int:
 
 
 def fill_from_wikidata(by_mal: dict[int, dict[str, Any]]) -> int:
-    print("[4/7] Querying Wikidata SPARQL (MAL P4086 & AniList P8729 -> TMDB TV/Movie) ...")
+    print("[4/7] Querying Wikidata SPARQL (MAL P4086, AniList P8729, AniDB P5646 -> TMDB TV/Movie) ...")
     by_anilist: dict[int, dict[str, Any]] = {}
+    by_anidb: dict[int, list[dict[str, Any]]] = {}
     for entry in by_mal.values():
         aid = safe_int(entry.get("anilist_id"))
         if aid and aid not in by_anilist:
             by_anilist[aid] = entry
+        anidb = safe_int(entry.get("anidb_id"))
+        if anidb:
+            by_anidb.setdefault(anidb, []).append(entry)
+
+    # Single unified SPARQL query avoids WDQS 1 req/min rate limits
+    sparql = """
+    SELECT ?malId ?anilistId ?anidbId ?tmdbTv ?tmdbMovie WHERE {
+      { ?item wdt:P4086 ?malId . }
+      UNION { ?item wdt:P8729 ?anilistId . }
+      UNION { ?item wdt:P5646 ?anidbId . }
+      OPTIONAL { ?item wdt:P4983 ?tmdbTv . }
+      OPTIONAL { ?item wdt:P4947 ?tmdbMovie . }
+      FILTER(BOUND(?tmdbTv) || BOUND(?tmdbMovie))
+    }
+    """
+
+    try:
+        url = WIKIDATA_SPARQL_URL + "?" + urllib.parse.urlencode({"query": sparql, "format": "json"})
+        data = fetch_json(url, timeout=90, headers={"Accept": "application/sparql-results+json"})
+    except Exception as exc:
+        print(f"      Wikidata skipped ({exc}).")
+        return 0
 
     added = 0
-
-    queries = [
-        (
-            "mal",
-            """
-            SELECT ?extId ?tmdbTv ?tmdbMovie WHERE {
-              ?item wdt:P4086 ?extId .
-              OPTIONAL { ?item wdt:P4983 ?tmdbTv . }
-              OPTIONAL { ?item wdt:P4947 ?tmdbMovie . }
-              FILTER(BOUND(?tmdbTv) || BOUND(?tmdbMovie))
-            }
-            """,
-        ),
-        (
-            "anilist",
-            """
-            SELECT ?extId ?tmdbTv ?tmdbMovie WHERE {
-              ?item wdt:P8729 ?extId .
-              OPTIONAL { ?item wdt:P4983 ?tmdbTv . }
-              OPTIONAL { ?item wdt:P4947 ?tmdbMovie . }
-              FILTER(BOUND(?tmdbTv) || BOUND(?tmdbMovie))
-            }
-            """,
-        ),
-    ]
-
-    for kind, sparql in queries:
-        try:
-            url = WIKIDATA_SPARQL_URL + "?" + urllib.parse.urlencode({"query": sparql, "format": "json"})
-            data = fetch_json(url, timeout=90, headers={"Accept": "application/sparql-results+json"})
-        except Exception as exc:
-            print(f"      Wikidata ({kind}) skipped ({exc}).")
+    for row in (data.get("results") or {}).get("bindings") or []:
+        tv_id = safe_int((row.get("tmdbTv") or {}).get("value"))
+        mv_id = safe_int((row.get("tmdbMovie") or {}).get("value"))
+        if not tv_id and not mv_id:
             continue
 
-        for row in (data.get("results") or {}).get("bindings") or []:
-            ext_id = safe_int((row.get("extId") or {}).get("value"))
-            if not ext_id:
+        targets: list[dict[str, Any]] = []
+        mal_id = safe_int((row.get("malId") or {}).get("value"))
+        if mal_id and mal_id in by_mal:
+            targets.append(by_mal[mal_id])
+        al_id = safe_int((row.get("anilistId") or {}).get("value"))
+        if al_id and al_id in by_anilist and by_anilist[al_id] not in targets:
+            targets.append(by_anilist[al_id])
+        anidb_id = safe_int((row.get("anidbId") or {}).get("value"))
+        if anidb_id and anidb_id in by_anidb:
+            for e in by_anidb[anidb_id]:
+                if e not in targets:
+                    targets.append(e)
+
+        if not targets:
+            continue
+
+        tmdb_obj: dict[str, Any] = {}
+        if tv_id:
+            tmdb_obj["tv"] = tv_id
+        if mv_id:
+            tmdb_obj["movie"] = [mv_id] if tv_id else mv_id
+
+        for entry in targets:
+            if entry.get("themoviedb_id"):
                 continue
-            entry = by_mal.get(ext_id) if kind == "mal" else by_anilist.get(ext_id)
-            if not entry or entry.get("themoviedb_id"):
-                continue
-            tv_id = safe_int((row.get("tmdbTv") or {}).get("value"))
-            mv_id = safe_int((row.get("tmdbMovie") or {}).get("value"))
-            if not tv_id and not mv_id:
-                continue
-            tmdb_obj: dict[str, Any] = {}
-            if tv_id:
-                tmdb_obj["tv"] = tv_id
-            if mv_id:
-                tmdb_obj["movie"] = [mv_id] if tv_id else mv_id
-            entry["themoviedb_id"] = tmdb_obj
+            entry["themoviedb_id"] = dict(tmdb_obj)
             added += 1
 
     print(f"      Wikidata filled +{added:,} missing TMDB IDs.")
@@ -753,6 +782,21 @@ def fill_from_relations(by_mal: dict[int, dict[str, Any]]) -> int:
                     entry["tmdb_season"] = inherited_season
                 pass_added += 1
                 added += 1
+            elif fmt in ("ova", "special", "tv_special", "ona"):
+                # Pass E: Extras/specials whose parent_story is a Movie
+                for rel in rels:
+                    if not isinstance(rel, dict):
+                        continue
+                    rtype = str(rel.get("relation_type") or "").lower()
+                    rmid = safe_int(rel.get("mal_id"))
+                    if rtype != "parent_story" or not rmid or rmid not in by_mal:
+                        continue
+                    ptmdb = by_mal[rmid].get("themoviedb_id")
+                    if isinstance(ptmdb, dict) and ptmdb.get("movie"):
+                        entry["themoviedb_id"] = {"movie": ptmdb["movie"]}
+                        pass_added += 1
+                        added += 1
+                        break
 
         if pass_added == 0:
             break

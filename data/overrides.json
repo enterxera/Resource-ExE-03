@@ -5,11 +5,48 @@
     },
     "note": "Final Fantasy VII: Advent Children Complete (director's cut under TMDB 647)"
   },
+  "6152": {
+    "themoviedb_id": {
+      "movie": 647
+    },
+    "note": "Final Fantasy VII: Advent Children - Venice Film Festival Footage"
+  },
+  "7809": {
+    "themoviedb_id": {
+      "movie": [385790, 385796, 385799]
+    },
+    "note": "Trilogy about Cloud (Breathing Cloud, Looking at a Cloud, From the Cloud)"
+  },
+  "8079": {
+    "themoviedb_id": {
+      "movie": [746632, 746634]
+    },
+    "note": "Tamala 2010: A Punk Cat in Space OVA (Tamala on Parade & Tamala's Wild Party)"
+  },
+  "9345": {
+    "themoviedb_id": {
+      "tv": 239757
+    },
+    "tmdb_season": 2,
+    "note": "Gakkou no Kowai Uwasa Shin: Hanako-san ga Kita!! (TMDB Season 2)"
+  },
   "9761": {
     "themoviedb_id": {
       "movie": 1336845
     },
     "note": "You're My Love Prize"
+  },
+  "10689": {
+    "themoviedb_id": {
+      "movie": 265805
+    },
+    "note": "Appleseed XIII Remix Movie 1: Yuigon (Appleseed XIII: Tartaros)"
+  },
+  "13251": {
+    "themoviedb_id": {
+      "tv": 307173
+    },
+    "note": "Kid Icarus: Uprising (Palutena's Mirror 3D Anime)"
   },
   "15895": {
     "themoviedb_id": {
@@ -17,12 +54,102 @@
     },
     "note": "Hiyokoi (2012)"
   },
+  "18989": {
+    "themoviedb_id": {
+      "movie": 196750
+    },
+    "note": "Koukaku Kidoutai Arise: Another Mission (Border 1 extra)"
+  },
+  "20185": {
+    "themoviedb_id": {
+      "movie": 808580
+    },
+    "note": "Pa-Pa-Pa the Movie: Perman (2003)"
+  },
+  "22215": {
+    "themoviedb_id": {
+      "tv": 108906
+    },
+    "tmdb_season": 4,
+    "note": "Pretty Rhythm: All Star Selection (TMDB Season 4)"
+  },
+  "25857": {
+    "themoviedb_id": {
+      "movie": 365970
+    },
+    "note": "PriPara Movie: Everyone, Assemble! Prism Tours (2015)"
+  },
+  "28351": {
+    "themoviedb_id": {
+      "tv": 307173
+    },
+    "tmdb_season": 0,
+    "note": "Goddess of Light (Kid Icarus special)"
+  },
+  "29611": {
+    "themoviedb_id": {
+      "movie": 808582
+    },
+    "note": "Pa-Pa-Pa the Movie: Perman - Tako de Pon! Ashi wa Pon! (2004)"
+  },
+  "31549": {
+    "themoviedb_id": {
+      "tv": 93073
+    },
+    "tmdb_season": 1,
+    "note": "Peeping Life TV: Season 1?? (2015)"
+  },
+  "32989": {
+    "themoviedb_id": {
+      "movie": 372764
+    },
+    "note": "King of Prism by Pretty Rhythm Short Anime"
+  },
+  "33247": {
+    "themoviedb_id": {
+      "movie": 575445
+    },
+    "note": "Tsubasa to Hotaru (2016)"
+  },
+  "33846": {
+    "themoviedb_id": {
+      "tv": 64139
+    },
+    "tmdb_season": 0,
+    "note": "Garo: Guren no Tsuki - Yurugaro"
+  },
   "40733": {
     "themoviedb_id": {
       "tv": 70923
     },
     "tmdb_season": 2,
     "note": "Rakshasa Street 2 (Zhen Hun Jie 2nd Season)"
+  },
+  "40836": {
+    "themoviedb_id": {
+      "movie": 477776
+    },
+    "note": "Code Geass Picture Drama: Masked Declaration Contest"
+  },
+  "41052": {
+    "themoviedb_id": {
+      "movie": 559519
+    },
+    "note": "Mr. Osomatsu-san the Movie: Prologue Theater"
+  },
+  "42593": {
+    "themoviedb_id": {
+      "movie": [721686],
+      "tv": 80671
+    },
+    "tmdb_season": 0,
+    "note": "Kesshouban: Eigakan e Iku (Cells at Work! theater etiquette short)"
+  },
+  "47777": {
+    "themoviedb_id": {
+      "movie": [978039, 1081640, 1081641]
+    },
+    "note": "Toku: Touken Ranbu: Hanamaru ~Setsugetsuka~ (Yuki, Tsuki, Hana)"
   },
   "51569": {
     "themoviedb_id": {
@@ -37,10 +164,61 @@
     },
     "note": "Naruto x Ninkuu"
   },
+  "60076": {
+    "themoviedb_id": {
+      "tv": 131041
+    },
+    "tmdb_season": 0,
+    "note": "Blue Lock: Episode Nagi - Additional Time! (TMDB Season 0)"
+  },
+  "60831": {
+    "themoviedb_id": {
+      "movie": [1555998, 1556013]
+    },
+    "note": "IDOLiSH7 First BEAT! Movie Edition Parts 1 & 2"
+  },
+  "61905": {
+    "themoviedb_id": {
+      "tv": 210061
+    },
+    "tmdb_season": 0,
+    "note": "Peeping Life 12th Anniversary"
+  },
+  "61926": {
+    "themoviedb_id": {
+      "movie": [1531742, 1531746, 1531748, 1531749]
+    },
+    "note": "Summer Pockets Season 1: Omnibus (4 theatrical omnibus films)"
+  },
   "62547": {
     "themoviedb_id": {
       "movie": 1311035
     },
     "note": "Demon Slayer: Kimetsu no Yaiba Infinity Castle III"
+  },
+  "63038": {
+    "themoviedb_id": {
+      "tv": 342826
+    },
+    "note": "Charisma ANIME (2027)"
+  },
+  "63512": {
+    "themoviedb_id": {
+      "movie": 1598766
+    },
+    "note": "Crayon Shin-chan Movie 34: Spooky! My Yokai Vacation (2026)"
+  },
+  "64266": {
+    "themoviedb_id": {
+      "movie": 1700953
+    },
+    "note": "Takopi's Original Sin: Thank You, See You Tomorrow (2026)"
+  },
+  "64543": {
+    "themoviedb_id": {
+      "tv": 325052
+    },
+    "tmdb_season": 0,
+    "note": "Ushiro no Shoumen Kamui-san Mini Anime Gekijou (2026)"
   }
 }
