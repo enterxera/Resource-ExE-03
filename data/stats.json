@@ -1,10 +1,10 @@
 {
-  "updated_at": "2026-11-28T04:41:57Z",
+  "updated_at": "2026-11-29T05:13:36Z",
   "total_anime": 31228,
-  "with_tmdb_id": 20202,
-  "without_tmdb_id": 11026,
-  "tmdb_coverage_percent": 64.69,
-  "locked_immutable_before_run": 20201,
+  "with_tmdb_id": 20203,
+  "without_tmdb_id": 11025,
+  "tmdb_coverage_percent": 64.7,
+  "locked_immutable_before_run": 20202,
   "newly_filled_this_run": {
     "overrides": 0,
     "fribb": 0,
@@ -40,7 +40,7 @@
     },
     "movie": {
       "total": 5143,
-      "with_tmdb": 4116
+      "with_tmdb": 4117
     },
     "ova": {
       "total": 4279,
