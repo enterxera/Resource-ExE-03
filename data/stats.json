@@ -1,18 +1,18 @@
 {
-  "updated_at": "2026-12-10T05:37:43Z",
+  "updated_at": "2026-12-11T05:40:15Z",
   "total_anime": 31319,
-  "with_tmdb_id": 20229,
-  "without_tmdb_id": 11090,
-  "tmdb_coverage_percent": 64.59,
-  "locked_immutable_before_run": 20209,
+  "with_tmdb_id": 20231,
+  "without_tmdb_id": 11088,
+  "tmdb_coverage_percent": 64.6,
+  "locked_immutable_before_run": 20229,
   "newly_filled_this_run": {
     "overrides": 0,
     "fribb": 0,
     "anibridge": 0,
     "wikidata": 0,
     "tmdb_find": 0,
-    "relations_ova_special": 13,
-    "strict_tmdb_search": 7
+    "relations_ova_special": 0,
+    "strict_tmdb_search": 2
   },
   "stripped_fields": [
     "anime-planet_id",
@@ -40,7 +40,7 @@
     },
     "movie": {
       "total": 5151,
-      "with_tmdb": 4123
+      "with_tmdb": 4125
     },
     "ova": {
       "total": 4284,
