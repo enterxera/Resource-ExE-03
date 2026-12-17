@@ -1,9 +1,9 @@
 {
-  "updated_at": "2026-12-16T04:54:48Z",
-  "total_anime": 31323,
-  "with_tmdb_id": 20236,
-  "without_tmdb_id": 11087,
-  "tmdb_coverage_percent": 64.6,
+  "updated_at": "2026-12-17T04:53:11Z",
+  "total_anime": 31378,
+  "with_tmdb_id": 20259,
+  "without_tmdb_id": 11119,
+  "tmdb_coverage_percent": 64.56,
   "locked_immutable_before_run": 20236,
   "newly_filled_this_run": {
     "overrides": 0,
@@ -11,8 +11,8 @@
     "anibridge": 0,
     "wikidata": 0,
     "tmdb_find": 0,
-    "relations_ova_special": 0,
-    "strict_tmdb_search": 0
+    "relations_ova_special": 5,
+    "strict_tmdb_search": 18
   },
   "stripped_fields": [
     "anime-planet_id",
@@ -35,35 +35,35 @@
   ],
   "by_format": {
     "tv": {
-      "total": 8843,
-      "with_tmdb": 6851
+      "total": 8846,
+      "with_tmdb": 6850
     },
     "movie": {
-      "total": 5151,
-      "with_tmdb": 4126
+      "total": 5172,
+      "with_tmdb": 4140
     },
     "ova": {
       "total": 4284,
       "with_tmdb": 3563
     },
     "tv_special": {
-      "total": 820,
-      "with_tmdb": 701
+      "total": 821,
+      "with_tmdb": 702
     },
     "special": {
       "total": 1774,
       "with_tmdb": 1569
     },
     "ona": {
-      "total": 4534,
-      "with_tmdb": 3185
+      "total": 4544,
+      "with_tmdb": 3194
     },
     "music": {
-      "total": 4747,
+      "total": 4763,
       "with_tmdb": 146
     },
     "unknown": {
-      "total": 257,
+      "total": 260,
       "with_tmdb": 30
     },
     "cm": {
@@ -71,7 +71,7 @@
       "with_tmdb": 38
     },
     "pv": {
-      "total": 385,
+      "total": 386,
       "with_tmdb": 27
     }
   }
