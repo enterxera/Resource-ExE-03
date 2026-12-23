@@ -1,17 +1,17 @@
 {
-  "updated_at": "2026-12-22T04:39:12Z",
+  "updated_at": "2026-12-23T05:04:22Z",
   "total_anime": 31390,
-  "with_tmdb_id": 20276,
-  "without_tmdb_id": 11114,
-  "tmdb_coverage_percent": 64.59,
-  "locked_immutable_before_run": 20271,
+  "with_tmdb_id": 20277,
+  "without_tmdb_id": 11113,
+  "tmdb_coverage_percent": 64.6,
+  "locked_immutable_before_run": 20276,
   "newly_filled_this_run": {
     "overrides": 0,
     "fribb": 0,
     "anibridge": 0,
     "wikidata": 0,
     "tmdb_find": 0,
-    "relations_ova_special": 4,
+    "relations_ova_special": 0,
     "strict_tmdb_search": 1
   },
   "stripped_fields": [
@@ -40,7 +40,7 @@
     },
     "movie": {
       "total": 5178,
-      "with_tmdb": 4148
+      "with_tmdb": 4149
     },
     "ova": {
       "total": 4290,
